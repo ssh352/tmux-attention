@@ -34,9 +34,12 @@ entries with `/hooks` inside Codex:
 python3 ~/.pi/agent/extensions/tmux-attention/codex_hook.py install
 ```
 
-`install()` writes `~/.codex/hooks.json`. That file stays untracked in the
-dotfiles checkout: it records one command per event with this host's absolute
-script path, so a committed copy would be wrong on other hosts and would
-invalidate the matching `[hooks.state]` trust hashes in `~/.codex/config.toml` on
-every edit. Re-running `install()` after moving this directory updates the path
-but appends a second hook group; review `~/.codex/hooks.json` afterwards.
+`install()` writes `~/.codex/hooks.json` with the command
+`exec python3 -B "$HOME/code/tmux-attention/codex_hook.py"`. Codex runs hook
+commands through a login shell, so `$HOME` expands and the same file works on
+every host; a path outside `$HOME` falls back to an absolute one.
+
+Re-running `install()` is idempotent: it replaces its own hook group in place
+rather than appending, so the group index, and the matching `[hooks.state]` key
+in `~/.codex/config.toml`, stay stable. Trust hashes are keyed to the command
+text, so a command change still needs one approval per host via `/hooks`.

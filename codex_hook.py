@@ -132,20 +132,56 @@ def handle(pane, payload):
         update(pane, mark("✓", "Codex finished"), owns_turn)
 
 
+def hook_command() -> str:
+    """Return the hook command, `$HOME`-relative when the script lives under home.
+
+    Codex runs hook commands through a login shell, so `$HOME` expands. A
+    relative command keeps one shared `hooks.json` correct on every host; an
+    absolute one is only right where it was generated.
+    """
+    script = Path(__file__).resolve()
+    try:
+        relative = script.relative_to(Path.home().resolve())
+    except ValueError:
+        return "exec python3 -B " + shlex.quote(str(script))
+    if any(c in str(relative) for c in "\"'$`\\"):
+        return "exec python3 -B " + shlex.quote(str(script))
+    return f'exec python3 -B "$HOME/{relative}"'
+
+
+def owned_by_this_script(group: dict) -> bool:
+    return any(
+        "tmux-attention/codex_hook.py" in str(hook.get("command", ""))
+        for hook in group.get("hooks", [])
+    )
+
+
 def install():
     root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     path = (root / "hooks.json").resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     data = json.loads(path.read_text()) if path.exists() else {}
+    before = json.dumps(data, sort_keys=True)
     hooks = data.setdefault("hooks", {})
-    command = "exec python3 -B " + shlex.quote(str(Path(__file__).resolve()))
-    changed = False
+    command = hook_command()
     for event in EVENTS:
         entry = {"hooks": [{"type": "command", "command": command}]}
         handlers = hooks.setdefault(event, [])
-        if entry not in handlers:
-            handlers.append(entry)
-            changed = True
+        # A moved directory must not leave a stale group behind: trust is keyed
+        # by group index, so a leftover entry stays trusted while the new one is
+        # skipped, and a stale command pointing at a missing file exits 2, which
+        # PreToolUse reads as a denial. Hold the first old slot so the group
+        # index, and therefore the `[hooks.state]` key, stays stable.
+        mine = [i for i, group in enumerate(handlers) if owned_by_this_script(group)]
+        if mine and handlers[mine[0]] == entry:
+            continue
+        remaining = [g for i, g in enumerate(handlers) if i not in mine]
+        if mine:
+            remaining.insert(mine[0], entry)
+        else:
+            remaining.append(entry)
+        handlers[:] = remaining
+    changed = json.dumps(data, sort_keys=True) != before
     if changed:
         # Replace only after the full JSON file is ready. Preserve any symlink
         # the user uses to keep hooks.json in their dotfiles.
@@ -160,7 +196,8 @@ def install():
                 os.replace(pending, path)
             finally:
                 pending.unlink(missing_ok=True)
-    print(f"Registered tmux-attention in {path}. Review the hooks in Codex with /hooks.")
+    print(f"Registered tmux-attention in {path} as {command}. "
+          "Review the hooks in Codex with /hooks.")
 
 
 if __name__ == "__main__":
