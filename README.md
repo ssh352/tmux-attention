@@ -1,45 +1,43 @@
 # tmux-attention
 
-Puts an attention marker on the tmux window whose agent turn needs input, and
-clears it when the turn resumes. Two entry points share one marker vocabulary,
-stored as tmux pane options so the state survives pane renames and window moves.
+Find Pi and Codex panes that need attention, including panes in other tmux sessions. A `?` badge marks a question or permission request. A `✓` badge marks a completed turn.
 
-## Marker
+Click a badge, or press the tmux prefix followed by `a` to open the fzf picker. If `a` already has a binding, the extension tries `j`. The picker shows waiting panes first. Selecting a finished pane clears its badge.
 
-| Pane option | Meaning |
-| --- | --- |
-| `@pi_attention_pid` | Owner process; only the owner clears its own mark |
-| `@pi_attention_mark` | `?` waiting on input, `✓` finished, `!` permission request |
+## Install
 
-`index.ts:3` locates `picker.py` as a sibling, so the three files work only as a
-directory. Install the directory, never individual files.
-
-## Pi extension
-
-For Pi agent runs inside tmux:
+Install Node.js 22.19 or later, tmux with popup support, and fzf. Install the package in your personal Pi configuration and reload Pi.
 
 ```sh
-ln -s "$HOME/code/tmux-attention" "$HOME/.pi/agent/extensions/tmux-attention"
+pi install npm:@ssh352/tmux-attention
 ```
 
-`index.ts` no-ops unless `TMUX` is set and `TMUX_PANE` matches `%<digits>`, so it
-is safe to keep installed outside tmux.
+The extension activates in interactive Pi sessions inside tmux. If you used the old manual installation, move its directory or symlink out of `~/.pi/agent/extensions` before reloading Pi so the extension loads once.
 
-## Codex hook
+## Enable Codex
 
-For Codex turns, `codex_hook.py` is a hook command. Register it and approve the
-entries with `/hooks` inside Codex:
+Run the bundled installer from Pi’s personal npm installation.
 
 ```sh
-python3 ~/.pi/agent/extensions/tmux-attention/codex_hook.py install
+~/.pi/agent/npm/node_modules/.bin/tmux-attention codex install
 ```
 
-`install()` writes `~/.codex/hooks.json` with the command
-`exec python3 -B "$HOME/code/tmux-attention/codex_hook.py"`. Codex runs hook
-commands through a login shell, so `$HOME` expands and the same file works on
-every host; a path outside `$HOME` falls back to an absolute one.
+Open `/hooks` in Codex and review the eight command hooks. The installer uses `$CODEX_HOME/hooks.json`, which defaults to `~/.codex/hooks.json`. It migrates the Python registrations in place and preserves unrelated handlers. Running it again with the same package path makes no changes.
 
-Re-running `install()` is idempotent: it replaces its own hook group in place
-rather than appending, so the group index, and the matching `[hooks.state]` key
-in `~/.codex/config.toml`, stay stable. Trust hashes are keyed to the command
-text, so a command change still needs one approval per host via `/hooks`.
+Codex runs the Node.js hook directly. Pi can be closed. The default installation registers the following command.
+
+```sh
+exec node "$HOME/.pi/agent/npm/node_modules/@ssh352/tmux-attention/dist/cli.js" codex hook
+```
+
+Moving from the Python command to this command requires a new approval. Package updates at the same path keep the same command and hook hashes.
+
+## Develop
+
+```sh
+npm ci
+npm test
+npm pack
+```
+
+The build compiles the TypeScript extension, picker, and Codex CLI into `dist/`. The tests use a disposable tmux server and temporary hook configuration.
