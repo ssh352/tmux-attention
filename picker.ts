@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,8 +14,7 @@ function jumpKey(): string {
   for (const key of ["a", "j"]) {
     const binding = spawnSync("tmux", ["list-keys", "-T", "prefix", key], { encoding: "utf8" });
     if (binding.error) throw binding.error;
-    if (binding.stdout.includes(jumpCommand) || binding.stdout.includes("/tmux-attention/picker.py") &&
-        binding.stdout.includes(" jump #{q:client_name}")) return key;
+    if (binding.stdout.includes(jumpCommand)) return key;
     if (binding.status !== 0) available ??= key;
   }
   if (!available) throw new Error("prefix + j and prefix + a are already bound");
@@ -27,18 +26,9 @@ function bindStatusClick() {
   if (binding.error) throw binding.error;
   const current = binding.stdout.trim();
   if (current.includes(clickCommand)) return;
-  const clickAction = "run-shell -b " + shellQuote(clickCommand);
-  // list-keys emits tmux configuration syntax. Replace just the old positive
-  // branch so the user's serialized fallback (including nested commands) survives.
-  const oldClick = /"run-shell -b (?:\\.|[^"\\])*\/tmux-attention\/picker\.py(?:\\.|[^"\\])* click (?:\\.|[^"\\])*"/;
-  if (current.includes(badgeRange) && oldClick.test(current)) {
-    execFileSync("tmux", ["source-file", "-"], {
-      input: current.replace(oldClick, () => JSON.stringify(clickAction)) + "\n",
-    });
-    return;
-  }
   const fallback = current.slice(current.indexOf("MouseDown1Status") + "MouseDown1Status".length).trim();
-  tm("bind-key", "-T", "root", "MouseDown1Status", "if-shell", "-F", badgeRange, clickAction, fallback);
+  tm("bind-key", "-T", "root", "MouseDown1Status", "if-shell", "-F", badgeRange,
+    "run-shell -b " + shellQuote(clickCommand), fallback);
 }
 
 export function setup() {

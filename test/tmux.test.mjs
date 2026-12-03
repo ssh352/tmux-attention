@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +12,7 @@ const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const extension = new URL("../dist/index.js", import.meta.url);
 const run = promisify(execFile);
 
-test("Pi and the standalone Codex CLI share tmux markers and migrate live bindings", async t => {
+test("Pi and the standalone Codex CLI share tmux markers and install bindings", async t => {
   const root = mkdtempSync(join(tmpdir(), "ta-"));
   const socket = join(root, "tmux");
   const tm = (...args) => execFileSync("tmux", ["-S", socket, ...args], { encoding: "utf8" }).trimEnd();
@@ -33,13 +34,10 @@ test("Pi and the standalone Codex CLI share tmux markers and migrate live bindin
     return done;
   };
   const option = name => tm("show-options", "-pqv", "-t", pane, "@pi_attention_" + name);
-  tm("bind-key", "-T", "prefix", "a", "run-shell", "-b", "python3 /old/tmux-attention/picker.py jump #{q:client_name}");
-  tm("bind-key", "-T", "root", "MouseDown1Status", "if-shell", "-F", "#{m:pi%*,#{mouse_status_range}}",
-    "run-shell -b 'python3 /old/tmux-attention/picker.py click #{q:client_name} #{q:mouse_status_range}'", "switch-client -t =");
+  tm("bind-key", "-T", "root", "MouseDown1Status", "switch-client -t =");
   await hook("SessionStart");
   const mouse = tm("list-keys", "-T", "root", "MouseDown1Status");
   assert.match(mouse, /@pi_attention_picker/);
-  assert.doesNotMatch(mouse, /picker\.py/);
   assert.match(mouse, /switch-client -t =/);
   assert.match(tm("list-keys", "-T", "prefix", "a"), /@pi_attention_picker/);
   assert.match(tm("show-options", "-gv", "@pi_attention_picker"), /cli\.js.* picker/);
@@ -53,6 +51,14 @@ test("Pi and the standalone Codex CLI share tmux markers and migrate live bindin
   await hook("PostToolUse", { tool_name: "Bash", tool_input: { command: "ls" } });
   assert.equal(option("mark"), "?");
   await hook("PostToolUse", { tool_name: "request_user_input", tool_use_id: "q" });
+  assert.equal(option("mark"), "");
+  // The approval id is a wire format shared with earlier releases, so a pending
+  // approval survives an upgrade: a JSON tuple with ", " separators and non-ASCII
+  // characters escaped.
+  await hook("PermissionRequest", { tool_name: "Bash", tool_input: { command: "echo 你好" } });
+  assert.equal(option("codex_wait"), "a" + createHash("sha256")
+    .update('["Bash", "echo \\u4f60\\u597d"]').digest("hex"));
+  await hook("PostToolUse", { tool_name: "Bash", tool_input: { command: "echo 你好" } });
   assert.equal(option("mark"), "");
   await hook("Stop", { session_id: "other" });
   assert.equal(option("mark"), "");
@@ -69,5 +75,15 @@ test("Pi and the standalone Codex CLI share tmux markers and migrate live bindin
   assert.equal(JSON.parse(option("text")), "Who's ready?");
   await hook("SessionEnd");
   assert.equal(option("mark"), "?");
+  // A foreign prefix + a is left alone, so the picker falls back to prefix + j.
+  tm("unbind-key", "-T", "prefix", "a");
+  tm("bind-key", "-T", "prefix", "a", "select-pane", "-L");
+  assert.throws(() => execFileSync("tmux", ["-S", socket, "list-keys", "-T", "prefix", "j"],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+  await hook("SessionStart");
+  assert.equal(option("mark"), "");
+  assert.match(tm("list-keys", "-T", "prefix", "a"), /select-pane -L/);
+  assert.doesNotMatch(tm("list-keys", "-T", "prefix", "a"), /@pi_attention_picker/);
+  assert.match(tm("list-keys", "-T", "prefix", "j"), /@pi_attention_picker/);
   assert.equal(tm("list-keys", "-T", "root", "MouseDown1Status"), mouse);
 });

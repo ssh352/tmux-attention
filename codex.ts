@@ -22,10 +22,10 @@ function token(value: string): string {
 function updateWait(pane: string, session: string, turn: string, ownsTurn: string, payload: Payload) {
   const tool = payload.tool_name ?? "";
   const command = tool === "Bash" ? payload.tool_input?.command ?? null : null;
-  // Match the previous Python hook's JSON tuple so an in-flight approval
-  // can be cleared after upgrading within an existing tmux session.
-  const parts = [tool, command].map(value => JSON.stringify(value).replace(/[\u007f-\uffff]/g,
-    char => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0")));
+  // Match the tuple the 1.0.0 build wrote, so an approval that is in flight when
+  // the package updates can still be cleared here.
+  const parts = [tool, command].map(value => JSON.stringify(value)
+    .replace(/[\u007f-\uffff]/g, char => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0")));
   const approval = "a" + token("[" + parts.join(", ") + "]");
   const question = "q" + token(payload.tool_use_id ?? "");
   for (;;) {

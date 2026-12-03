@@ -26,7 +26,6 @@ function hookCommand(): string {
 function owned(handler: Handler, command: string): boolean {
   if (handler.type !== "command" || typeof handler.command !== "string") return false;
   return handler.command === command ||
-    /^exec python3 -B .+\/tmux-attention\/codex_hook\.py["']?$/.test(handler.command) ||
     /^exec node .+\/tmux-attention\/dist\/cli\.js["']? codex hook$/.test(handler.command);
 }
 
