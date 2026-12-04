@@ -8,6 +8,7 @@ const badgesOption = "#{E:@pi_attention_badges}";
 const badgeRange = "#{m:pi%*,#{mouse_status_range}}";
 const jumpCommand = "#{@pi_attention_picker} jump #{q:client_name}";
 const clickCommand = "#{@pi_attention_picker} click #{q:client_name} #{q:mouse_status_range}";
+const markOrder = ["?", "!", "✓"];
 
 function jumpKey(): string {
   let available: string | undefined;
@@ -42,7 +43,7 @@ export function setup() {
   tm("set-option", "-g", "@pi_attention_badges", badges, ";",
     "bind-key", "-T", "prefix", key, "run-shell", "-b", jumpCommand, ";",
     "set-hook", "-g", "pane-focus-in[8320]",
-    "if-shell -F '#{==:#{@pi_attention_mark},✓}' { set-option -pu @pi_attention_mark }");
+    "if-shell -F '#{||:#{==:#{@pi_attention_mark},✓},#{==:#{@pi_attention_mark},!}}' { set-option -pu @pi_attention_mark }");
 }
 
 interface Entry {
@@ -77,7 +78,7 @@ function entries(preferredSession: string): Entry[] {
   const found = new Map<string, Entry>();
   for (const line of output.split("\n")) {
     const [pane, mark, stamp, pid, session, windowId, sessionName, win, index, window, message] = line.split("\t");
-    if (!/^%\d+$/.test(pane) || !["?", "✓"].includes(mark) || !/^\d+$/.test(stamp) ||
+    if (!/^%\d+$/.test(pane) || !markOrder.includes(mark) || !/^\d+$/.test(stamp) ||
         !/^[1-9]\d*$/.test(pid) || !message) continue;
     try {
       process.kill(Number(pid), 0);
@@ -94,7 +95,7 @@ function entries(preferredSession: string): Entry[] {
         address: sessionName + ":" + win + "." + index, window, message: JSON.parse(message) });
     }
   }
-  return [...found.values()].sort((a, b) => Number(b.mark === "?") - Number(a.mark === "?") ||
+  return [...found.values()].sort((a, b) => markOrder.indexOf(a.mark) - markOrder.indexOf(b.mark) ||
     Number(a.stamp) - Number(b.stamp) || Number(a.pane.slice(1)) - Number(b.pane.slice(1)));
 }
 
@@ -106,7 +107,7 @@ function focus(client: string, chosen: Entry) {
     return;
   }
   tm("switch-client", "-c", client, "-t", current.target);
-  if (current.mark === "✓") clearIfSame(current.pane, current.stamp, current.mark);
+  if (current.mark !== "?") clearIfSame(current.pane, current.stamp, current.mark);
 }
 
 export function click(client: string, range: string) {

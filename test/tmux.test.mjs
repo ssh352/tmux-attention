@@ -64,13 +64,25 @@ test("Pi and the standalone Codex CLI share tmux markers and install bindings", 
   assert.equal(option("mark"), "");
   await hook("Stop");
   assert.equal(option("mark"), "✓");
+  await hook("UserPromptSubmit", { turn_id: "next" });
+  assert.equal(option("mark"), "");
   // Drive the actual Pi entry point in a separate process so TMUX and the
   // extension's owner PID match a real Pi session.
-  await run(process.execPath, ["--input-type=module", "-e",
+  const pi = events => run(process.execPath, ["--input-type=module", "-e",
     "import activate from " + JSON.stringify(extension.href) + ";" +
     "const events = new Map(); activate({on: (event, callback) => events.set(event, callback)});" +
-    "events.get('session_start')({}, {mode:'tui'});" +
-    "events.get('ui_prompt_start')({title:\"Who's ready?\"});"], { env });
+    "events.get('session_start')({}, {mode:'tui'});" + events], { env });
+  const piFailure = "events.get('agent_before_settle')({outcome:'error',context:{contextMessages:[" +
+    "{role:'assistant',stopReason:'error',errorMessage:'401 Unauthorized'}]}});";
+  await pi(piFailure + "events.get('agent_settled')({aborted:false});");
+  assert.equal(option("mark"), "!");
+  assert.equal(JSON.parse(option("text")), "401 Unauthorized");
+  await pi(piFailure + "events.get('agent_before_settle')({outcome:'completed'});" +
+    "events.get('agent_settled')({aborted:false});");
+  assert.equal(option("mark"), "✓");
+  await pi(piFailure + "events.get('agent_settled')({aborted:true});");
+  assert.equal(option("mark"), "");
+  await pi("events.get('ui_prompt_start')({title:\"Who's ready?\"});");
   assert.equal(option("mark"), "?");
   assert.equal(JSON.parse(option("text")), "Who's ready?");
   await hook("SessionEnd");

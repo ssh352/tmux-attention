@@ -1,8 +1,8 @@
 # tmux-attention
 
-Find Pi and Codex panes that need attention, including panes in other tmux sessions. A `?` badge marks a question or permission request. A `✓` badge marks a completed turn.
+Find Pi and Codex panes that need attention, including panes in other tmux sessions. A `?` badge marks a question or permission request. A `✓` badge marks a completed turn. Pi shows `!` for a failed turn and displays the error message in the picker when available.
 
-Click a badge, or press the tmux prefix followed by `a` to open the fzf picker. If `a` already has a binding, the extension tries `j`. The picker shows waiting panes first. Selecting a finished pane clears its badge.
+Click a badge, or press the tmux prefix followed by `a` to open the fzf picker. If `a` already has a binding, the extension tries `j`. The picker lists panes waiting for input first, then failed and completed turns. Selecting a failed or completed turn clears its badge.
 
 ## Install
 

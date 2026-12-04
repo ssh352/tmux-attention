@@ -33,10 +33,11 @@ export function updatePane(pane: string, options: Record<string, string | null>,
   return tm("if-shell", "-F", "-t", pane, condition, commands.join(" ; ")) === "applied";
 }
 
-export function marker(symbol: "?" | "✓", message: string): Record<string, string> {
+export function marker(symbol: "?" | "!" | "✓", message: string): Record<string, string> {
+  const text = Array.from(message.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")).slice(0, 100).join("");
   return {
     "@pi_attention_time": String(Date.now()),
-    "@pi_attention_text": JSON.stringify(message),
+    "@pi_attention_text": JSON.stringify(text),
     [markOption]: symbol,
   };
 }
