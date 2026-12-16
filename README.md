@@ -4,6 +4,8 @@ Find Pi and Codex panes that need attention, including panes in other tmux sessi
 
 Click a badge, or press the tmux prefix followed by `a` to open the fzf picker. If `a` already has a binding, the extension tries `j`. The picker lists panes waiting for input first, then failed and completed turns. Selecting a failed or completed turn clears its badge.
 
+Pi reports custom panels such as review dashboards as prompts. To avoid false alerts, tmux-attention ignores custom panels when Pi reports that it is idle. This also suppresses genuine idle custom questions. Pi groups nested and overlapping prompts into one event, so a confirmation inside an ignored dashboard has no separate badge. Standard prompts and busy custom panels get a `?` when Pi reports them. Some shortcuts bypass Pi's prompt events.
+
 ## Install
 
 Install Node.js 22.19 or later, tmux with popup support, and fzf. Install the package in your personal Pi configuration and reload Pi.
@@ -33,6 +35,28 @@ exec node "$HOME/.pi/agent/npm/node_modules/@ssh352/tmux-attention/dist/cli.js" 
 ```
 
 Reinstalling from a different path rewrites the hook command, which requires a new approval. Package updates at the same path keep the same command and hook hashes.
+
+## Desktop notifications
+
+The extension sends one OSC 9 notification to the most recently active interactive client on the same tmux server. This works across windows and sessions, including hidden panes. A focused client wins a tie in activity timestamps. The receiving terminal and its desktop notification settings control whether an alert appears or plays a sound.
+
+The notification contains the event label, host and pane ID. It goes directly to the client terminal without requiring tmux passthrough or a reverse SSH connection.
+
+| Event | Trigger |
+| --- | --- |
+| `codex-approval` | A new pending request with a distinct tool name or input |
+| `codex-finished` | Codex records successful completion of the current turn |
+| `pi-finished` | Pi reports a completed run at `agent_before_settle` and explicitly confirms it was not cancelled |
+
+Pi 1.1.0 added cancellation status to `agent_settled`. Older versions can show completion badges but skip desktop alerts because a late cancellation can look like success.
+
+Codex can continue a turn after a `Stop` hook. Keep the hook synchronous so it can start watching the local transcript before Codex records the outcome. A background process checks new records for up to 60 seconds. Only a matching successful turn completion produces a `✓` and an alert. Sessions without a readable local transcript skip both. Transcript text is never included in the alert.
+
+Codex has no universal approval ID. Identical pending requests share one alert. Network requests for different targets in one Bash command alert separately, and completing the command clears them together.
+
+With no eligible client, delivery is silent by default. For an optional fallback, create an executable at `~/.config/tmux-attention/notify` on the agent host. The extension starts it in the background with the event name and pane ID as arguments, for example `notify codex-approval %42`. It does not run the fallback when an attached terminal ignores OSC 9. Delivery is best effort.
+
+Keep `notifications = false` under `[tui]` in Codex to avoid duplicate alerts. Reload Pi after installing the extension.
 
 ## Develop
 
