@@ -22,7 +22,7 @@ async function waitFor(read, expected) {
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "ta-"));
   const socket = join(root, "tmux");
-  const tm = (...args) => execFileSync("tmux", ["-S", socket, ...args], { encoding: "utf8" }).trimEnd();
+  const tm = (...args) => execFileSync("tmux", ["-S", socket, ...args], { encoding: "utf8" }).replace(/\n$/, "");
   tm("-f", "/dev/null", "new-session", "-d", "-s", "test", "sleep 120");
   t.after(() => {
     try { tm("kill-server"); } finally { rmSync(root, { recursive: true, force: true }); }
@@ -53,8 +53,49 @@ function fixture(t) {
     await waitFor(() => read().length, expected.length);
     assert.deepEqual(read().sort(), expected.map(event => event + " " + pane).sort());
   };
-  return { root, tm, pane, hook, env, option, notifications };
+  return { root, socket, tm, pane, hook, env, option, notifications };
 }
+
+// Listing local options without -q fails for a missing pane and includes empty marks.
+function markIsUnset(tm, pane) {
+  return !/^@pi_attention_mark(?:\s|$)/m.test(tm("show-options", "-p", "-t", pane));
+}
+
+test("running the pane-focus-in hook clears only the target's failure or completion mark", async t => {
+  const { tm, pane, hook, option } = fixture(t);
+  await hook("SessionStart");
+  const sibling = tm("split-window", "-d", "-t", pane, "-P", "-F", "#{pane_id}", "sleep 120");
+  tm("set-option", "-p", "-t", sibling, "@pi_attention_mark", "!");
+  for (const mark of ["!", "✓", "?"]) {
+    tm("set-option", "-p", "-t", pane, "@pi_attention_mark", mark);
+    tm("set-hook", "-R", "-t", pane, "pane-focus-in");
+    if (mark === "?") assert.equal(option("mark"), "?");
+    else assert.ok(markIsUnset(tm, pane), mark);
+    assert.equal(tm("show-options", "-pqv", "-t", sibling, "@pi_attention_mark"), "!", mark);
+  }
+});
+
+test("selecting a window clears its active pane's failure mark with focus-events on", async t => {
+  const { tm, socket, pane, hook } = fixture(t);
+  await hook("SessionStart");
+  tm("set-option", "-s", "focus-events", "on");
+  let clientError;
+  const client = execFile("tmux", ["-S", socket, "-C", "attach-session", "-t", "test"], (error, stdout, stderr) => {
+    // Control mode also reports command failures on stdout.
+    const detail = stderr.trim() || stdout.trim() || error?.message || "unexpected exit";
+    clientError = new Error("tmux control client exited: " + detail, { cause: error });
+  });
+  t.after(() => client.kill());
+  const waitWithClient = read => waitFor(() => {
+    if (clientError) throw clientError;
+    return read();
+  }, true);
+  await waitWithClient(() => tm("list-clients", "-F", "#{client_flags}").split(",").includes("focused"));
+  tm("set-option", "-p", "-t", pane, "@pi_attention_mark", "!");
+  assert.equal(markIsUnset(tm, pane), false);
+  tm("select-window", "-t", pane);
+  await waitWithClient(() => markIsUnset(tm, pane));
+});
 
 test("Pi and the standalone Codex CLI share tmux markers and install bindings", async t => {
   const { tm, pane, hook, env, option, notifications } = fixture(t);
