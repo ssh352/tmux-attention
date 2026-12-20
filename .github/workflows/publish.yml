@@ -3,22 +3,22 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      version:
-        description: Exact package version to publish
-        required: true
-        type: string
 
 permissions:
   contents: read
+concurrency: npm-release-${{ github.ref }}
 
 jobs:
   test:
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -28,16 +28,58 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm pack --dry-run --ignore-scripts
+      - name: Determine the next npm version
+        id: plan
+        if: github.repository == 'ssh352/tmux-attention'
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --retry 3 https://registry.npmjs.org/@ssh352%2ftmux-attention |
+            node .github/scripts/release.mjs
+
+  version:
+    needs: test
+    if: github.ref == 'refs/heads/main' && needs.test.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Commit the version, tag it and dispatch publication
+        shell: bash
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [[ "$main" != "$GITHUB_SHA" ]]; then
+            echo "main has moved. Skipping this run."
+            exit 0
+          fi
+          current=$(node -p "require('./package.json').version")
+          if [[ "$current" != "$VERSION" ]]; then
+            npm version "$VERSION" --no-git-tag-version --ignore-scripts
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "🔧 chore: release $VERSION" -- package.json package-lock.json
+          fi
+          git push --atomic origin HEAD:refs/heads/main "HEAD:refs/tags/v$VERSION"
+          # A fresh run gives npm provenance the tagged commit as GITHUB_SHA.
+          gh workflow run publish.yml --ref "v$VERSION"
 
   publish:
     needs: test
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == format('refs/tags/v{0}', needs.test.outputs.version) && needs.test.outputs.version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
       id-token: write
-    concurrency: npm-publish
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -46,9 +88,6 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Check requested version
-        env:
-          VERSION: ${{ inputs.version }}
-        run: test "$(node -p "require('./package.json').version")" = "$VERSION"
       - run: npm ci --ignore-scripts
-      - run: npm publish --access public
+      - run: npm run build
+      - run: npm publish --access public --ignore-scripts --registry=https://registry.npmjs.org/

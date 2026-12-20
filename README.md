@@ -67,3 +67,13 @@ npm pack
 ```
 
 The build compiles the TypeScript extension, picker, and Codex CLI into `dist/`. The tests use a disposable tmux server and temporary hook configuration.
+
+## Releases
+
+Push to `main` to run tests and check for a release. GitHub Actions reads all commits since the latest npm version, using its Git tag or npm's recorded commit. A `feat:` triggers a minor release. A `fix:` or `perf:` triggers a patch release. Minor takes precedence. Scopes and leading emoji work, including `🐛 fix(picker): preserve questions`. Tests, docs, and CI changes alone skip publication.
+
+A breaking change marked with `!` or a `BREAKING CHANGE:` footer pauses automatic releases. To choose a version explicitly, run `npm version X.Y.Z --no-git-tag-version` with a higher stable version, commit both `package.json` and `package-lock.json`, and push to `main`.
+
+The workflow commits automatic bumps to both files and tags `vX.Y.Z`. It starts a second run on that tag to retest, build, and publish through npm trusted publishing. This makes npm provenance point to the release commit. Pull the version commit before your next push.
+
+If publication fails, rerun the failed job in the tag's workflow run. If the tag was pushed but the second run never started, dispatch it with `gh workflow run publish.yml --ref vX.Y.Z`. Running the workflow manually on `main` uses the same release rules as a push.
