@@ -65,6 +65,18 @@ function clientTarget(client: string): string | undefined {
   }
 }
 
+function clientCommand(command: "display-popup" | "display-message" | "switch-client", client: string, ...args: string[]) {
+  const result = spawnSync("tmux", [command, "-c", client, ...args], { encoding: "utf8" });
+  if (result.error) throw result.error;
+  if (result.status === 0) return true;
+  const reason = result.stderr.trimEnd();
+  // The client can detach even after a successful lookup or popup selection.
+  if (result.status === 1 && reason === "can't find client: " + client) return false;
+  // With -E, cancelling fzf or closing its popup returns the child status without a tmux error.
+  if (command === "display-popup" && result.status !== null && !reason) return false;
+  throw new Error(reason || `tmux ${command} exited with ${result.signal ?? result.status}`);
+}
+
 function clearIfSame(pane: string, stamp: string, mark: string) {
   const condition = "#{&&:#{==:#{@pi_attention_time}," + stamp + "},#{==:#{@pi_attention_mark}," + mark + "}}";
   tm("if-shell", "-F", "-t", pane, condition, "set-option -pu -t " + pane + " " + markOption);
@@ -103,10 +115,10 @@ function focus(client: string, chosen: Entry) {
   const current = entries(chosen.session).find(row =>
     row.pane === chosen.pane && row.mark === chosen.mark && row.stamp === chosen.stamp);
   if (!current) {
-    tm("display-message", "-c", client, "That pane no longer needs attention");
+    clientCommand("display-message", client, "That pane no longer needs attention");
     return;
   }
-  tm("switch-client", "-c", client, "-t", current.target);
+  if (!clientCommand("switch-client", client, "-t", current.target)) return;
   if (current.mark !== "?") clearIfSame(current.pane, current.stamp, current.mark);
 }
 
@@ -132,10 +144,9 @@ export function jump(client: string) {
       "--layout=reverse", "--no-sort", "--delimiter=\t", "--with-nth=2..", "--prompt=Agent pane > ", "--no-multi",
       ...(rows.length ? ["--bind=left-click:accept"] : ["--header=Nothing pending", "--bind=enter:ignore"])];
     const command = picker.map(shellQuote).join(" ") + " < " + shellQuote(choices) + " > " + shellQuote(answer);
-    const result = spawnSync("tmux", ["display-popup", "-E", "-c", client, "-t", target, "-w", "85%",
-      "-h", "65%", "-T", " Agent panes ", command], { stdio: "inherit" });
-    if (result.error) throw result.error;
-    if (result.status === 0 && existsSync(answer)) {
+    const selected = clientCommand("display-popup", client, "-E", "-t", target, "-w", "85%",
+      "-h", "65%", "-T", " Agent panes ", command);
+    if (selected && existsSync(answer)) {
       const index = readFileSync(answer, "utf8").split("\t")[0];
       // tmux restores the original active pane on popup close. Focus afterwards.
       if (/^\d+$/.test(index) && rows[Number(index)]) focus(client, rows[Number(index)]);

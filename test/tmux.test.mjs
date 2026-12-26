@@ -97,6 +97,31 @@ test("selecting a window clears its active pane's failure mark with focus-events
   await waitWithClient(() => markIsUnset(tm, pane));
 });
 
+test("a disconnected picker client leaves the badge for an attached client to retry", async t => {
+  const { tm, socket, pane, env, option } = fixture(t);
+  const client = execFile("tmux", ["-S", socket, "-C", "attach-session", "-t", "test"]);
+  t.after(() => client.kill());
+  const clients = () => tm("list-clients", "-F", "#{client_name}");
+  await waitFor(() => Boolean(clients()), true);
+  const attached = clients();
+  const range = tm("display-message", "-p", "-t", pane, "pi#{pane_id}#{session_id}");
+  for (const [key, value] of Object.entries({ pid: String(process.pid), time: "123", text: '"Finished"', mark: "✓" })) {
+    tm("set-option", "-p", "-t", pane, "@pi_attention_" + key, value);
+  }
+  const click = async name => {
+    const { stdout, stderr } = await run(process.execPath, [cli, "picker", "click", name, range], { env });
+    assert.equal(stdout + stderr, "");
+  };
+
+  // Both a badge click and a selection after the popup closes use the same switch.
+  await click("/dev/ttys014");
+  assert.equal(tm("display-message", "-p", "-t", pane, "#{window_active}"), "0");
+  assert.equal(option("mark"), "✓");
+  await click(attached);
+  assert.equal(tm("display-message", "-p", "-t", pane, "#{window_active}"), "1");
+  assert.ok(markIsUnset(tm, pane));
+});
+
 test("Pi and the standalone Codex CLI share tmux markers and install bindings", async t => {
   const { tm, pane, hook, env, option, notifications } = fixture(t);
   tm("bind-key", "-T", "root", "MouseDown1Status", "switch-client -t =");
